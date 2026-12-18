@@ -116,28 +116,28 @@ func (c *Commands) Welcome(_ context.Context, g *discord.GatewayGuild) error {
 }
 
 // welcomeChannel is the server's system channel when the bot can post there, else the first text
-// channel it can. ponytail: "first" is by position alone, ignoring categories.
+// channel it can. It reads the payload, not the cache, which holds no text channels.
+// ponytail: "first" is by position alone, ignoring categories.
 func (c *Commands) welcomeChannel(g *discord.GatewayGuild) (snowflake.ID, bool) {
 	me, ok := c.client.Caches.SelfMember(g.ID)
 	if !ok {
 		return 0, false
 	}
-	can := func(ch discord.GuildChannel) bool {
-		return ch.Type() == discord.ChannelTypeGuildText && c.client.Caches.MemberPermissionsInChannel(ch, me).Has(welcomeNeeds)
-	}
-	if g.SystemChannelID != nil {
-		if ch, ok := c.client.Caches.Channel(*g.SystemChannelID); ok && can(ch) {
-			return ch.ID(), true
+	var found []discord.GuildChannel
+	for _, ch := range g.Channels {
+		// The payload's channels carry no guild id, which the @everyone overwrite is matched on.
+		ch = discord.ApplyGuildIDToChannel(ch, g.ID)
+		if ch.Type() == discord.ChannelTypeGuildText && c.client.Caches.MemberPermissionsInChannel(ch, me).Has(welcomeNeeds) {
+			found = append(found, ch)
 		}
 	}
-	all := slices.Collect(c.client.Caches.ChannelsForGuild(g.ID))
-	slices.SortFunc(all, func(a, b discord.GuildChannel) int { return a.Position() - b.Position() })
-	for _, ch := range all {
-		if can(ch) {
-			return ch.ID(), true
-		}
+	if len(found) == 0 {
+		return 0, false
 	}
-	return 0, false
+	if id := g.SystemChannelID; id != nil && slices.ContainsFunc(found, func(ch discord.GuildChannel) bool { return ch.ID() == *id }) {
+		return *id, true
+	}
+	return slices.MinFunc(found, func(a, b discord.GuildChannel) int { return a.Position() - b.Position() }).ID(), true
 }
 
 // welcomeEmbed is the introduction: who the bot is, what it does, and the suggestion, or what was
