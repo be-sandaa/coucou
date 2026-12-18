@@ -837,7 +837,8 @@ func (c *Commands) cmdPlay(ctx context.Context, e *events.ApplicationCommandInte
 	if !given {
 		var ok bool
 		if sound, ok = reg.Pick(nsfw); !ok {
-			return e.CreateMessage(say(bad("No sounds loaded", "There is nothing to play.")))
+			all := reg.Collection(nil, true)
+			return e.CreateMessage(say(nothingToPlay(c.nsfwMode(guild), all.Total+all.TotalRare)))
 		}
 	} else if !reg.Playable(sound, nsfw) {
 		return e.CreateMessage(say(bad("No such sound", "Pick one from the autocomplete.")))
@@ -855,6 +856,17 @@ func (c *Commands) cmdPlay(ctx context.Context, e *events.ApplicationCommandInte
 	}
 	c.play(ctx, PlayArgs{Guild: guild, Channel: channel, User: e.User().ID, Sound: sound})
 	return nil
+}
+
+// nothingToPlay is /play's refusal when the roll came up empty: with sounds loaded, all are 18+.
+func nothingToPlay(mode settings.NSFW, loaded int) discord.Embed {
+	switch {
+	case loaded == 0:
+		return bad("No sounds loaded", "There is nothing to play.")
+	case mode == settings.NSFWOff:
+		return bad("18+ only", "All my sounds are 18+, and an admin turned them off here with `/nsfw`.")
+	}
+	return bad("18+ only", "All my sounds are 18+. Age-restrict this voice channel, or ask an admin to run `/nsfw on`.")
 }
 
 // commandList renders the commands from definitions rather than from a written-out copy, so a
