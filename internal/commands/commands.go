@@ -834,14 +834,15 @@ func (c *Commands) cmdPlay(ctx context.Context, e *events.ApplicationCommandInte
 	nsfw := c.settings.Get(guild).NSFW.Allows(voice.AgeRestricted(c.client, guild, channel))
 	reg := c.character(guild).Sounds
 	sound, given := data.OptString("sound")
-	if !given {
-		var ok bool
-		if sound, ok = reg.Pick(nsfw); !ok {
-			all := reg.Collection(nil, true)
-			return e.CreateMessage(say(nothingToPlay(c.nsfwMode(guild), all.Total+all.TotalRare)))
-		}
-	} else if !reg.Playable(sound, nsfw) {
-		return e.CreateMessage(say(bad("No such sound", "Pick one from the autocomplete.")))
+	var ok bool
+	if given {
+		ok = reg.Playable(sound, nsfw)
+	} else {
+		sound, ok = reg.Pick(nsfw)
+	}
+	if !ok {
+		open, all := reg.Collection(nil, nsfw), reg.Collection(nil, true)
+		return e.CreateMessage(say(nothingToPlay(c.nsfwMode(guild), open.Total+open.TotalRare, all.Total+all.TotalRare)))
 	}
 	if voice.Busy(guild) {
 		return e.CreateMessage(say(bad("Already busy here", "Let the current one finish.")))
@@ -858,9 +859,11 @@ func (c *Commands) cmdPlay(ctx context.Context, e *events.ApplicationCommandInte
 	return nil
 }
 
-// nothingToPlay is /play's refusal when the roll came up empty: with sounds loaded, all are 18+.
-func nothingToPlay(mode settings.NSFW, loaded int) discord.Embed {
+// nothingToPlay is /play's refusal: a wrong name where something can play, else why nothing can.
+func nothingToPlay(mode settings.NSFW, playable, loaded int) discord.Embed {
 	switch {
+	case playable > 0:
+		return bad("No such sound", "Pick one from the autocomplete.")
 	case loaded == 0:
 		return bad("No sounds loaded", "There is nothing to play.")
 	case mode == settings.NSFWOff:
